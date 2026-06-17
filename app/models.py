@@ -1,18 +1,24 @@
-from pydantic import BaseModel, Field
-from typing import Optional
+from pydantic import BaseModel
 
 class AppointmentCreate(BaseModel):
-    patient_name: str = Field(..., min_length=2, max_length=100)
-    doctor_name: str = Field(..., min_length=2, max_length=10)
-    appointment_date: str = Field(..., examples=["2026-06-15"])
-    appointment_time: str = Field(..., examples=["09:30"])
-    reason: str = Field(..., min_length=3, max_length=255)
+    patient_name: str
+    doctor_name: str
+    appointment_date: str
+    appointment_time: str
+    reason: str
 
 class AppointmentUpdate(BaseModel):
-    patient_name: Optional[str] = Field(None, min_length=2, max_length=100)
-    doctor_name: Optional[str] = Field(None, min_length=2, max_length=100)
-    appointment_date: Optional[str] = Field(None, examples=["2026-06-15"])
-    appointment_time: Optional[str] = Field(None, examples=["09:30"])
-    reason: Optional[str] = Field(None, min_length=3, max_length=255)
+    patient_name: str | None = None
+    doctor_name: str | None = None
+    appointment_date: str | None = None
+    appointment_time: str | None = None
+    reason: str | None = None
 
+class LoginRequest(BaseModel):
+    username: str
+    password: str
 
+class TokenResponse(BaseModel):
+    token: str
+    token_type: str
+    role: str

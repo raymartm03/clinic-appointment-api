@@ -1,34 +1,98 @@
-from fastapi import FastAPI, HTTPException, status
-from app.models import AppointmentCreate, AppointmentUpdate
-
+from fastapi import FastAPI, HTTPException, status, Depends
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from secrets import compare_digest
+from models import AppointmentCreate, AppointmentUpdate, LoginRequest, TokenResponse
 
 app = FastAPI(
-    title = "Clinic Appointment API",
-    description = "A simple API for managing clinic",
-    version = "1.0.0"
+    title = "Clinic Appointment API with Authentication",
+    description = "A simple authenticated API for managing clinic appointments.",
+    version = "2.0.0"
 )
+
+security = HTTPBearer()
 
 appointments = {}
 next_id = 1
+
+USERS_DB = {
+    "admin": {
+        "password": "clinic123",
+        "role": "clinic_staff",
+        "token": "clinic-secret-token"
+    },
+    "staff": {
+        "password": "staff123",
+        "role": "clinic_assistant",
+        "token": "assistant-secret-token"
+    }
+}
+
+
+def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    token = credentials.credentials
+
+    matched_user = None
+    for username, details in USERS_DB.items():
+        if compare_digest(token, details["token"]):
+            matched_user = {
+                "username": username,
+                "role": details["role"]
+            }
+            break
+
+    if not matched_user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token"
+        )
+    
+    return matched_user
 
 
 @app.get("/")
 def read_root():
     return {
         "message": "Welcome to the Clinic Appointment API",
+        "version": "2.0.0",
+        "authentication": "Bearer token required for protected endpoints",
         "docs":  "/docs"
     }
 
-@app.get("/appointments")
-def get_appointments():
 
+@app.post("/login", response_model=TokenResponse)
+def login(login_data: LoginRequest):
+    user = USERS_DB.get(login_data.username)
+
+    if not user or not compare_digest(login_data.password, user["password"]):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username or password"
+        )
+
+    return {
+        "token": user["token"],
+        "token_type": "bearer"
+    }
+
+
+@app.get("/me")
+def get_current_user(current_user: dict = Depends(verify_token)):
+    return {
+        "message": "Authenticated user",
+        "user": current_user
+    }
+
+
+@app.get("/appointments")
+def get_appointments(current_user: dict = Depends(verify_token)):
     return {
         "count": len(appointments),
         "appointments": appointments
     }
 
+
 @app.get("/appointments/{appointment_id}")
-def get_appointment(appointment_id: int):
+def get_appointment(appointment_id: int, current_user: dict = Depends(verify_token)):
     if appointment_id not in appointments:
         raise HTTPException(
             status_code = status.HTTP_404_NOT_FOUND,
@@ -36,9 +100,11 @@ def get_appointment(appointment_id: int):
         )
     return appointments [appointment_id]
 
+
 @app.post("/appointments", status_code=status.HTTP_201_CREATED)
-def create_appointment(appointment: AppointmentCreate):
+def create_appointment(appointment: AppointmentCreate, current_user: dict = Depends(verify_token)):
     global next_id
+    
     new_appointment = {
         "id": next_id,
         "patient_name": appointment.patient_name,
@@ -46,7 +112,8 @@ def create_appointment(appointment: AppointmentCreate):
         "appointment_date": appointment.appointment_date,
         "appointment_time": appointment.appointment_time,
         "reason": appointment.reason,
-        "status": "scheduled"
+        "status": "scheduled",
+        "created_by": current_user["username"]
     }
 
     appointments[next_id] = new_appointment
@@ -57,8 +124,9 @@ def create_appointment(appointment: AppointmentCreate):
         "appointment": new_appointment
     }
 
+
 @app.put("/appointments/{appointment_id}")
-def update_appointment(appointment_id: int, appointment_update: AppointmentUpdate):
+def update_appointment(appointment_id: int, appointment_update: AppointmentUpdate, current_user: dict = Depends(verify_token)):
     if appointment_id not in appointments:
         raise HTTPException(
             status_code = status.HTTP_404_NOT_FOUND,
@@ -71,6 +139,7 @@ def update_appointment(appointment_id: int, appointment_update: AppointmentUpdat
     for key, value in update_data.items():
         existing_appointment[key] = value
 
+    existing_appointment["updated_by"] = current_user["username"]
     appointments[appointment_id] = existing_appointment
 
     return {
@@ -78,18 +147,18 @@ def update_appointment(appointment_id: int, appointment_update: AppointmentUpdat
         "appointment": existing_appointment
     }
 
+
 @app.delete("/appointments/{appointment_id}")
-def cancel_appointment(appointment_id: int):
+def cancel_appointment(appointment_id: int, current_user: dict = Depends(verify_token)):
     if appointment_id not in appointments:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Appointment not found"
         )
     appointments [appointment_id]["status"] = "cancelled"
+    appointments [appointment_id]["cancelled_by"] = current_user["username"]
 
     return {
         "message": "Appointment cancelled successfully",
         "appointment": appointments [appointment_id]
     }
-
-

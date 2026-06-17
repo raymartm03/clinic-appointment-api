@@ -1,8 +1,9 @@
 services:
   api:
     build: .
-    container_name: clinic_appointment_api
+    container_name: clinic-appointment-api
+    working_dir: /code/app
     ports:
       - "8000:8000"
-    volumes:   
+    volumes:
       - ./app:/code/app
